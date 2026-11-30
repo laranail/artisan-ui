@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A run whose flags change its risk now locks and records by that risk, not by the command's name:
+  `cache:clear --locks` waits for the shared destructive lock instead of flushing it under a running
+  `migrate:fresh`, and is recorded as destructive; a `tidy --dry-run` preview no longer takes the
+  destructive lock or waits on one. The confirmation already followed the run; the executor did not.
+- **Behaviour change:** `tidy` reports a failed cache flush as a failed run (exit `1`) instead of
+  printing "Cache tidied." `all` still sweeps its file roots first.
+- `tidy logs` and `all` keep the file access denials are written to when `log_channel` is set, as
+  they already kept the audit trail's.
+
 ### Added
 
 - History has an **Only my runs** filter (`?mine=1`), and names each run's user by type as well as

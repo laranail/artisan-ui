@@ -6,6 +6,7 @@ use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Input\ArrayInput;
 use Simtabi\Laranail\ArtisanUI\Commands\TidyCommand;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Command\Command as SymfonyCommand;
 
 // These tests delete files under storage/logs, laravel.log included, while Monolog holds it open. On
 // Windows a file with a pending delete cannot be reopened, so the next log write throws. No test here
@@ -93,6 +94,8 @@ it('stops tidy all sweeping roots when termination was requested', function (): 
     // Stop before the run: tidyAll flushes the cache, then the per-root loop
     // breaks on the first check — so the storage upload is never swept.
     $exit = tidyRunDirectly($command, ['action' => 'all', '--force' => true], static function (TidyCommand $c): void {
+        // The bare console application has no cache:clear, and tidy now reports a failed flush.
+        $c->getApplication()?->addCommand(new SymfonyCommand('cache:clear')->setCode(static fn (): int => 0));
         $c->getServices()->signals()->stop();
     });
 
