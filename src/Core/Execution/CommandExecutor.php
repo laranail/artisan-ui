@@ -77,7 +77,9 @@ final readonly class CommandExecutor
         ?Authenticatable $actor = null,
         ?string $ip = null,
     ): Execution {
-        $risk = $this->risk->classify($command->name);
+        // Per run, not per name: a flag such as `cache:clear --locks` makes a run destructive, and a
+        // `tidy --dry-run` preview makes one safe, so the lock and the recorded risk follow the run.
+        $risk = $this->risk->classifyRun($command->name, $input);
 
         if (! $risk->isRunnable()) {
             throw CommandNotRunnable::for($command->name);
@@ -138,7 +140,7 @@ final readonly class CommandExecutor
                 ]);
             }
 
-            $output = $this->redactor->scrub($this->decorate($command, $result), $result->truncated);
+            $output = $this->redactor->scrub($this->decorate($command, $result), $result->truncated, $this->redactor->inputSecrets($input));
 
             $this->recorder->finished($context, $result, $output);
 

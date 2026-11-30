@@ -123,24 +123,24 @@ it('fails when storage_path() does not resolve', function (): void {
 // Cache-flush failure catch
 // -----------------------------------------------------------------------
 
-it('catches a cache flush failure and completes the run', function (): void {
+it('catches a cache flush failure and reports the run as failed', function (): void {
     $calls = tidyStandInCommands(['cache:clear'], throwOnCacheClear: true);
 
-    // cache:clear throws, but the catch logs and the run still reports the
-    // cache as tidied (exit success).
+    // cache:clear throws: the catch logs it and the run fails, so the panel does not record a
+    // flush that never happened as succeeded (audit 2026-11-30; this asserted exit 0 before).
     $this->artisan('laranail::artisan-ui.tidy', ['action' => 'cache', '--force' => true])
-        ->expectsOutputToContain('Cache tidied.')
-        ->assertExitCode(0);
+        ->expectsOutputToContain('Cache flush failed')
+        ->assertExitCode(1);
 
     expect($calls->getArrayCopy())->toContain('cache:clear');
 });
 
-it('catches a cache flush failure during all and keeps sweeping', function (): void {
+it('catches a cache flush failure during all, keeps sweeping and reports failure', function (): void {
     $calls = tidyStandInCommands(['cache:clear'], throwOnCacheClear: true);
 
     $this->artisan('laranail::artisan-ui.tidy', ['action' => 'all', '--force' => true])
-        ->expectsOutputToContain('db excluded')
-        ->assertExitCode(0);
+        ->expectsOutputToContain('the cache flush failed (db excluded')
+        ->assertExitCode(1);
 
     expect($calls->getArrayCopy())->toContain('cache:clear');
 });

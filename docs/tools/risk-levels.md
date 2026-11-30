@@ -45,7 +45,9 @@ Long-running processes and interactive shells. Run from a web request, each hold
 | `horizon` | `reverb:start` |
 | `sail:*` | `pulse:check` |
 | `pulse:work` | `nightwatch:agent` |
-| `invoke-serialized-closure` | `schedule:finish` |
+| `inertia:start-ssr` | `horizon:work` |
+| `horizon:supervisor` | `invoke-serialized-closure` |
+| `schedule:finish` | |
 
 `config:show` is here for a different reason: it prints configuration values, credentials included, in a dotted table the redactor cannot reliably recognise. An application that wants it can list it under `risk.safe`.
 
@@ -75,12 +77,15 @@ Commands that destroy data, rotate secrets or take the application down.
 | `pulse:purge` | `scout:flush` |
 | `scout:delete-index` | `scout:delete-all-indexes` |
 | `passport:keys` | `test` |
+| `dusk` | `dusk:fails` |
 
-`down` is destructive because running it from the panel locks the panel out too, unless the panel's path is exempt from maintenance mode or `down --secret` is used. `key:generate` rotates `APP_KEY`, which signs everyone out and makes previously encrypted data unreadable. `schedule:test` runs whichever scheduled task is picked, whatever it does; `schema:dump --prune` deletes every migration file; installers (`filament:install`, `laranail::artisan-ui.install`) publish and overwrite files and run migrations, while the framework's own `install:*` stays writes-files; `telescope:*`, `pulse:*` and `scout:*` entries delete stored data or indexes; `passport:keys --force` replaces the OAuth keys; `test` can refresh the configured database; `queue:retry` re-dispatches jobs that failed for a reason; `env:encrypt` rewrites `.env.encrypted`. This package's own [`laranail::artisan-ui.tidy`](tidy.md) deletes files under storage and its `db` action runs `migrate:fresh`; one name covers every action, so it takes the class of the worst.
+`down` is destructive because running it from the panel locks the panel out too, unless the panel's path is exempt from maintenance mode or `down --secret` is used. `key:generate` rotates `APP_KEY`, which signs everyone out and makes previously encrypted data unreadable. `schedule:test` runs whichever scheduled task is picked, whatever it does; `schema:dump --prune` deletes every migration file; installers (`filament:install`, `laranail::artisan-ui.install`) publish and overwrite files and run migrations, while the framework's own `install:*` stays writes-files; `telescope:*`, `pulse:*` and `scout:*` entries delete stored data or indexes; `passport:keys --force` replaces the OAuth keys; `test`, `dusk` and `dusk:fails` can refresh the configured database; `queue:retry` re-dispatches jobs that failed for a reason; `env:encrypt` rewrites `.env.encrypted`. This package's own [`laranail::artisan-ui.tidy`](tidy.md) deletes files under storage and its `db` action runs `migrate:fresh`; one name covers every action, so it takes the class of the worst.
 
 ### Writes files (`RiskClassifier::WRITES_FILES`)
 
 Commands that change files in the application.
+
+Three destructive patterns change files too, listed in `RiskClassifier::DESTRUCTIVE_WRITES_FILES`: `schema:dump`, `*:install` and `*.install`. They confirm like any destructive command and, like these, run only in `risk.writes_files_environments` (`RiskClassifier::writesFiles()`).
 
 | Pattern | Pattern |
 |---|---|
@@ -95,7 +100,7 @@ Classification is by name, with one exception for a single run. `RiskClassifier:
 
 So tidy's Preview quick actions run without the typed name or a password, and every other tidy run still asks for both.
 
-It works the other way for one flag. `RiskClassifier::DESTRUCTIVE_FLAGS` raises a safe command to **destructive** for a run with that flag set: `cache:clear --locks` flushes the lock store, which would let a second destructive command start alongside a running one. The badge on the command list and the form stay **destructive**, because they describe the command, not one run of it, and a preview still takes the shared destructive lock.
+It works the other way for one flag. `RiskClassifier::DESTRUCTIVE_FLAGS` raises a safe command to **destructive** for a run with that flag set: `cache:clear --locks` flushes the lock store, which would let a second destructive command start alongside a running one. The badge on the command list and the form stay **destructive**, because they describe the command, not one run of it. The executor follows the run: it takes the lock and records the risk `classifyRun()` returns, so `cache:clear --locks` waits for the shared destructive lock and a tidy preview does not.
 
 ## Adding your own
 

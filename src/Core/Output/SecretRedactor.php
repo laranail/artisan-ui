@@ -13,12 +13,15 @@ use Simtabi\Laranail\ArtisanUI\Core\Validation\ValidatedInput;
 /**
  * Keeps secrets out of what the panel shows and what the audit trail stores.
  *
- * Three passes over output, cheapest first:
+ * Passes over output, cheapest first:
  *
  *  1. the literal value of every environment variable whose name looks secret
- *     (`DB_PASSWORD`, `APP_KEY`, `STRIPE_SECRET` ...), wherever it appears;
- *  2. `NAME=value` lines whose name looks secret, which is what `env`-style dumps print;
- *  3. the password part of `scheme://user:password@host` URLs.
+ *     (`DB_PASSWORD`, `APP_KEY`, `STRIPE_SECRET` ...), and of the run's own secret-named
+ *     input, wherever it appears;
+ *  2. `NAME=value` lines whose name looks secret, which is what `env`-style dumps print, and
+ *     `Label ..... value` lines, which is how Laravel commands print details;
+ *  3. a `base64:` application key printed on its own;
+ *  4. the password part of a URL that carries credentials (user, colon, password, `@`, host).
  *
  * Recorded input is masked by key: an option called `--password` is stored masked whatever
  * its value. None of this makes it safe to expose a command that prints secrets, and the
@@ -87,9 +90,24 @@ final class SecretRedactor
     }
 
     /**
-     * @param bool $truncated the text was cut at the output cap, so a secret may end part-way
+     * The values typed into this run's secret-named fields, to scrub from its output: a command
+     * may print what it was given (`env:encrypt --key=...` prints the key back).
+     *
+     * @return list<string>
      */
-    public function scrub(string $text, bool $truncated = false): string
+    public function inputSecrets(ValidatedInput $input): array
+    {
+        $values = [];
+        $this->collectInput($values, [...$input->arguments, ...$input->options], $this->config->minScrubLength());
+
+        return array_values(array_unique($values));
+    }
+
+    /**
+     * @param bool $truncated the text was cut at the output cap, so a secret may end part-way
+     * @param list<string> $extra further values to mask for this text, such as {@see inputSecrets()}
+     */
+    public function scrub(string $text, bool $truncated = false, array $extra = []): string
     {
         if ($text === '') {
             return $text;
@@ -98,6 +116,11 @@ final class SecretRedactor
         $mask = $this->config->redactionMask();
 
         $values = $this->secretValues();
+
+        if ($extra !== []) {
+            $values = array_values(array_unique([...$values, ...$extra]));
+            usort($values, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+        }
 
         if ($values !== []) {
             $text = str_replace($values, $mask, $text);
@@ -118,11 +141,38 @@ final class SecretRedactor
             $text,
         );
 
+        // Two-column lines, `  Key ........ value`, which is how Laravel commands print details.
+        // The label may hold spaces (`Client secret`), so it is judged with them as underscores.
+        $text = (string) preg_replace_callback(
+            '/^([ \t]*)([A-Za-z][A-Za-z0-9_ \-]*?)([ \t]+\.{2,}[ \t]+)(\S.*)$/m',
+            fn (array $m): string => $this->isSecretKey(str_replace([' ', '-'], '_', trim($m[2]))) ? $m[1] . $m[2] . $m[3] . $mask : $m[0],
+            $text,
+        );
+
+        // An application key printed on its own (`key:generate --show`), which is not in the
+        // environment yet and so is in none of the lists above.
+        $text = (string) preg_replace('~\bbase64:[A-Za-z0-9+/]{42,}={0,2}~', $mask, $text);
+
         return (string) preg_replace(
             '~\b([a-z][a-z0-9+.\-]*://[^:/\s@]+:)([^@\s/]+)(@)~i',
             '$1' . $mask . '$3',
             $text,
         );
+    }
+
+    /**
+     * @param list<string> $values
+     * @param array<array-key, mixed> $input
+     */
+    private function collectInput(array &$values, array $input, int $min): void
+    {
+        foreach ($input as $key => $value) {
+            if (is_array($value)) {
+                $this->collectInput($values, $value, $min);
+            } elseif (is_string($key) && is_string($value)) {
+                $this->collect($values, $key, $value, $min);
+            }
+        }
     }
 
     /**

@@ -56,6 +56,11 @@ final readonly class RiskClassifier
         'pulse:check',
         'pulse:work',
         'nightwatch:agent',
+        // Each runs until stopped: `set_time_limit()` counts CPU time only, so a run waiting on it
+        // holds a PHP worker indefinitely.
+        'inertia:start-ssr',
+        'horizon:work',
+        'horizon:supervisor',
     ];
 
     /**
@@ -116,6 +121,18 @@ final readonly class RiskClassifier
         'passport:keys',
         // Runs the application's test suite, which can refresh the configured database.
         'test',
+        'dusk',
+        'dusk:fails',
+    ];
+
+    /**
+     * Destructive commands that also change files in the application. They confirm like any
+     * destructive command and, like a writes-files one, run only in `writes_files_environments`.
+     */
+    public const array DESTRUCTIVE_WRITES_FILES = [
+        'schema:dump',
+        '*:install',
+        '*.install',
     ];
 
     /**
@@ -196,6 +213,18 @@ final readonly class RiskClassifier
             CommandPattern::any($this->patterns('writes_files', self::WRITES_FILES), $command) => CommandRisk::WritesFiles,
             default                                                                            => CommandRisk::Safe,
         };
+    }
+
+    /**
+     * Whether a command changes files in the application, so the writes-files environment rule
+     * applies to it: a writes-files command, or a destructive one that also writes files.
+     */
+    public function writesFiles(string $command): bool
+    {
+        $risk = $this->classify($command);
+
+        return $risk === CommandRisk::WritesFiles
+            || ($risk === CommandRisk::Destructive && CommandPattern::any(self::DESTRUCTIVE_WRITES_FILES, $command));
     }
 
     /**

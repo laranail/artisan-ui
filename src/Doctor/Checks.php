@@ -8,6 +8,8 @@ use Closure;
 use Throwable;
 use ReflectionProperty;
 use Illuminate\Support\Str;
+use Illuminate\Cache\NullStore;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Auth\UserProvider;
 use Illuminate\Contracts\Cache\LockProvider;
@@ -306,6 +308,15 @@ final readonly class Checks
         }
 
         $store = $repository->getStore();
+
+        // Both keep everything inside one PHP process, so under FPM two operators each get their own
+        // locks and rate-limit counters: two `migrate:fresh` runs can start at once.
+        if ($store instanceof ArrayStore || $store instanceof NullStore) {
+            return DoctorResult::warn(
+                'The ' . ($store instanceof ArrayStore ? 'array' : 'null') . ' cache store keeps run locks and rate limits '
+                . 'inside one PHP process, so they do not hold across requests. Use redis, database or file.',
+            );
+        }
 
         if (! $store instanceof LockProvider) {
             return DoctorResult::warn('The cache store cannot lock, so the same command can run twice at once.');

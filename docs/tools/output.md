@@ -54,13 +54,16 @@ The failure is reported and recorded in package-tools' `BootReport` as `laranail
 
 ## Redaction
 
-`Simtabi\Laranail\ArtisanUI\Core\Output\SecretRedactor` makes three passes over output, cheapest first:
+`Simtabi\Laranail\ArtisanUI\Core\Output\SecretRedactor` makes these passes over output, cheapest first:
 
 | Pass | Masks | Example |
 |---|---|---|
 | 1. Known secret values | the value of every environment variable (`$_SERVER`, `$_ENV`, `getenv()`) whose name matches `redaction.keys`, and of every credential in the loaded config (`app.key`, `app.previous_keys.*`, and keys whose last segment is `password`, `secret`, `token`, `api_key`, `client_secret`, `private_key`, `dsn` and similar; never a class name, never `app.aliases`), wherever it appears. Under `config:cache` the config is the only source. For a `base64:` value, the bare value too. Values shorter than `redaction.min_scrub_length` (8 for config) are skipped. Longest first. When output was cut at the cap, a trailing fragment of at least 8 characters that starts a secret is masked too. | `tok_live_0123456789` → `••••••••` |
+| 1b. This run's typed secrets | the values given to this run's secret-named arguments and options, which a command may print back (`env:encrypt --key=...`) | `--key=s3cret-value` printed → `••••••••` |
 | 2. `NAME=value` lines | a line whose name matches `redaction.keys`, with `=` or `:`, optionally after `export` | `DB_PASSWORD=redaction-canary-not-a-secret` → `DB_PASSWORD=••••••••` |
-| 3. URL credentials | the password in `scheme://<user>:<password>@host` | `redis://default:<password>@cache:6379` → `redis://default:••••••••@cache:6379` <!-- gitleaks:allow: the redacted output, not a credential --> |
+| 2b. Two-column lines | `Label ..... value` lines whose label, spaces read as underscores, matches `redaction.keys` | `Key .......... s3cret-value` → `Key .......... ••••••••` |
+| 2c. Application keys | a `base64:` key of 32 or more bytes printed on its own (`key:generate --show`) | `base64:…` → `••••••••` |
+| 3. URL credentials | the password in a URL that carries credentials: the part between the user's colon and the `@` | a Redis URL with user `default` and a password keeps the user and host, and its password becomes `••••••••` |
 
 Names are matched case-insensitively against the wildcard patterns in `redaction.keys` (defaults: `*password*`, `*secret*`, `*token*`, `*_key`, `key`, `*private*`, `*dsn*`, `*credential*`).
 

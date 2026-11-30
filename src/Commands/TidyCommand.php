@@ -193,6 +193,9 @@ final class TidyCommand extends Command
             }
         } catch (Throwable $e) {
             $this->log->error('Cache flush failed during tidy', ['error' => $e->getMessage()]);
+            $writer->error('Cache flush failed: ' . $e->getMessage());
+
+            return self::FAILURE;
         }
 
         if ($this->boolOption('optimize') && ! $this->callSucceeded('optimize:clear')) {
@@ -419,7 +422,9 @@ final class TidyCommand extends Command
             return self::SUCCESS;
         }
 
-        $this->tidyCacheQuietly();
+        // A failed flush does not stop the file sweeps, which are what `all` is for, but the run
+        // reports failure so the panel does not record it as succeeded.
+        $cacheFlushed = $this->tidyCacheQuietly();
 
         $signals = $this->services->signals();
         $skipped = [];
@@ -438,26 +443,38 @@ final class TidyCommand extends Command
             $this->tidyFiles($action, confirm: false);
         }
 
-        $this->consoleWriter()->success(sprintf(
-            'All tidied (db excluded — run the db action explicitly)%s.',
+        $summary = sprintf(
+            '%s (db excluded — run the db action explicitly)%s.',
+            $cacheFlushed ? 'All tidied' : 'Files tidied, but the cache flush failed',
             $skipped === [] ? '' : ', ' . implode(' and ', $skipped) . ' skipped',
-        ));
+        );
+
+        if (! $cacheFlushed) {
+            $this->consoleWriter()->error($summary);
+
+            return self::FAILURE;
+        }
+
+        $this->consoleWriter()->success($summary);
 
         return self::SUCCESS;
     }
 
-    private function tidyCacheQuietly(): void
+    private function tidyCacheQuietly(): bool
     {
         if ($this->isDryRun()) {
             $this->consoleWriter()->info('[dry-run] Would flush the application cache.');
 
-            return;
+            return true;
         }
 
         try {
-            $this->call('cache:clear');
+            return $this->callSucceeded('cache:clear');
         } catch (Throwable $e) {
             $this->log->error('Cache flush failed during tidy all', ['error' => $e->getMessage()]);
+            $this->consoleWriter()->error('Cache flush failed: ' . $e->getMessage());
+
+            return false;
         }
     }
 
@@ -616,13 +633,18 @@ final class TidyCommand extends Command
         // an empty channel means the default one, and the driver may be an enum case.
         $artisanUi = $this->getLaravel()->make(ArtisanUIConfig::class);
 
-        if ($artisanUi->auditDriver() === AuditDriver::None) {
-            return [];
+        // The audit trail's channel, unless auditing is off, and the channel access denials go to
+        // (`log_channel`), when one is set: both are records an operator relies on after the fact.
+        $channels = [];
+
+        if ($artisanUi->auditDriver() !== AuditDriver::None) {
+            $channels[] = $artisanUi->auditChannel() ?? $config->get('logging.default');
         }
 
-        $channel = $artisanUi->auditChannel() ?? $config->get('logging.default');
+        $channels[] = $artisanUi->logChannel();
+
         $targets = [];
-        $pending = is_string($channel) ? [$channel] : [];
+        $pending = array_values(array_filter($channels, is_string(...)));
         $seen = [];
 
         while ($pending !== []) {

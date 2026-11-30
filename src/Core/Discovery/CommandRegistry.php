@@ -100,7 +100,13 @@ final class CommandRegistry
         return $groups;
     }
 
-    /** Forget the cached definitions, e.g. after a command is registered at runtime. */
+    /**
+     * Forget the cached definitions, e.g. after a command is registered at runtime.
+     *
+     * @deprecated since the 2026-11-30 audit: nothing in the package calls it. Kept working for an
+     *             application that registers commands at runtime; earliest removal 0.2.0, and only
+     *             if no consumer is found to use it.
+     */
     public function flush(): void
     {
         $this->definitions = null;
