@@ -36,7 +36,9 @@
         <button type="submit" class="rounded-md border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700">{{ __('laranail/artisan-ui::messages.history_filter') }}</button>
     </form>
 
-    @if ($runs->isEmpty())
+    @if ($unavailable ?? false)
+        <p class="rounded border border-dashed border-zinc-300 p-4 text-sm text-zinc-500 dark:text-zinc-400 dark:border-zinc-700">{{ __('laranail/artisan-ui::messages.history_unavailable') }}</p>
+    @elseif ($runs->isEmpty())
         <p class="rounded border border-dashed border-zinc-300 p-4 text-sm text-zinc-500 dark:text-zinc-400 dark:border-zinc-700">{{ __('laranail/artisan-ui::messages.history_empty') }}</p>
     @else
         <ol class="space-y-2">

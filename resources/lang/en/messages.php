@@ -73,15 +73,17 @@ return [
     ],
     'unavailable' => 'Unavailable',
 
-    'history_empty'   => 'No runs recorded yet.',
-    'history_filter'  => 'Filter',
-    'history_all'     => 'All statuses',
-    'history_rerun'   => 'Rerun',
-    'history_command' => 'Command',
-    'history_status'  => 'Status',
-    'history_user'    => 'User',
-    'history_nobody'  => 'unknown user',
-    'history_mine'    => 'Only my runs',
+    'history_empty' => 'No runs recorded yet.',
+
+    'history_unavailable' => 'History is unavailable: the runs table is missing. Run the package migration again to restore it.',
+    'history_filter'      => 'Filter',
+    'history_all'         => 'All statuses',
+    'history_rerun'       => 'Rerun',
+    'history_command'     => 'Command',
+    'history_status'      => 'Status',
+    'history_user'        => 'User',
+    'history_nobody'      => 'unknown user',
+    'history_mine'        => 'Only my runs',
 
     // Field errors from Core\Validation\InputValidator.
     'validation' => [

@@ -140,7 +140,7 @@ final readonly class CommandExecutor
                 ]);
             }
 
-            $output = $this->redactor->scrub($this->decorate($command, $result), $result->truncated);
+            $output = $this->redactor->scrub($this->decorate($command, $result), $result->truncated, $this->redactor->inputSecrets($input));
 
             $this->recorder->finished($context, $result, $output);
 

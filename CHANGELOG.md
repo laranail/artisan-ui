@@ -17,6 +17,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   printing "Cache tidied." `all` still sweeps its file roots first.
 - `tidy logs` and `all` keep the file access denials are written to when `log_channel` is set, as
   they already kept the audit trail's.
+- **Behaviour change:** `schema:dump`, `*:install` and `*.install` run only in
+  `risk.writes_files_environments`, as writes-files commands do. Classifying them destructive had
+  dropped them out of that rule, so they ran in production with a password.
+- Output is scrubbed of the values typed into this run's secret-named fields, of secret-labelled
+  `Label ..... value` lines, and of a `base64:` application key printed on its own, so
+  `env:encrypt --key=...` and `key:generate --show` no longer store the key in History.
+- **Behaviour change:** `inertia:start-ssr`, `horizon:work` and `horizon:supervisor` are forbidden:
+  each runs until stopped and held a PHP worker. `dusk` and `dusk:fails` are destructive, as `test` is.
+- History says it is unavailable, instead of failing, when the runs table is missing (after a
+  `migrate:fresh` or `db:wipe` on the audit connection). `illuminate/pagination` is now
+  declared, which `illuminate/database` already required.
+- The doctor's "Run locks" check warns on the `array` and `null` stores, whose locks and rate limits
+  hold only inside one PHP process.
+
+### Deprecated
+
+- `OptionDefinition::parameterKey()`, `FilePathGuard::assertSafePath()` and `CommandRegistry::flush()`:
+  nothing in the package calls them. Each still works; the earliest removal is 0.2.0.
 
 ### Added
 

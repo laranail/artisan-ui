@@ -58,7 +58,7 @@ The command exits non-zero when any check fails (or warns, with `--strict`). The
 | Audit trail | the driver is `log`, or `database` with its table present | warns for `none`; fails when the table is missing |
 | Audit pruning | `model:prune` is scheduled for the run table | warns; skipped for other drivers |
 | CSRF protection | the panel middleware, or a group it names, includes the framework's CSRF middleware | **fails**: another site could submit the run form in a signed-in browser |
-| Run locks | the cache store is reachable, supports locks and keeps them apart from its data | fails when unreachable (rate limiting and locks would 500 every run); warns when it cannot lock, or when `cache:clear` would flush its locks (see [execution](execution.md#locks)) |
+| Run locks | the cache store is reachable, supports locks and keeps them apart from its data | fails when unreachable (rate limiting and locks would 500 every run); warns when it cannot lock, when it is the `array` or `null` store (locks and rate limits live in one process), or when `cache:clear` would flush its locks (see [execution](execution.md#locks)) |
 | Assets | the bundle is built (and, in `published` mode, published and current) | fails when unbuilt; warns when the published copy is stale |
 | Octane | Octane is not installed | warns that commands share the worker's state |
 

@@ -46,6 +46,9 @@ trait FilePathGuard
      * Assert that a path is safe, throwing if it is not.
      *
      * @throws InvalidArgumentException when the path contains a `..` segment or a null byte
+     *
+     * @deprecated since the 2026-11-30 audit: nothing in the package calls it; tidy confines paths
+     *             with realpath checks instead. Still works; earliest removal 0.2.0.
      */
     public function assertSafePath(string $path): string
     {

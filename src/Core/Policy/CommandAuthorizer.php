@@ -8,7 +8,6 @@ use Illuminate\Contracts\Auth\Access\Gate;
 use Simtabi\Laranail\ArtisanUI\Enums\Ability;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Foundation\Application;
-use Simtabi\Laranail\ArtisanUI\Enums\CommandRisk;
 use Simtabi\Laranail\ArtisanUI\Core\Support\ArtisanUIConfig;
 use Simtabi\Laranail\ArtisanUI\Core\Validation\ValidatedInput;
 use Simtabi\Laranail\ArtisanUI\Core\Discovery\CommandDefinition;
@@ -47,7 +46,7 @@ final readonly class CommandAuthorizer
             return Decision::deny('forbidden', 404);
         }
 
-        if ($risk === CommandRisk::WritesFiles
+        if ($this->risk->writesFiles($command->name)
             && ! PanelAccess::environmentMatches($this->app, $this->config->writesFilesEnvironments())) {
             return Decision::deny('writes_files_environment');
         }

@@ -56,7 +56,13 @@ final readonly class OptionDefinition extends InputField
         return ! $this->acceptsValue;
     }
 
-    /** The key Symfony's ArrayInput expects. */
+    /**
+     * The key Symfony's ArrayInput expects.
+     *
+     * @deprecated since the 2026-11-30 audit: nothing in the package calls it, and
+     *             ValidatedInput::toParameters() builds the same `--name` key. Still works; earliest
+     *             removal 0.2.0.
+     */
     public function parameterKey(): string
     {
         return '--' . $this->name;

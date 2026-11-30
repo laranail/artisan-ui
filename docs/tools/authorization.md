@@ -79,7 +79,7 @@ Route::get('/ops', OpsController::class)->middleware('laranail-artisan-ui');
 |---|---|---|
 | the [command policy](command-policy.md) permits it | `policy` | `404` |
 | its [risk class](risk-levels.md) is not forbidden | `forbidden` | `404` |
-| a writes-files command runs in `risk.writes_files_environments` | `writes_files_environment` | `403` |
+| a writes-files command, or a destructive one that writes files (`schema:dump`, installers), runs in `risk.writes_files_environments` | `writes_files_environment` | `403` |
 | the `run` ability allows it for the command and input | `gate` | `403` |
 
 The first two repeat what the registry already enforced; they are there so no future transport can skip them. The last is where applications scope: by user, by command name, by namespace, by risk (`ArtisanUI::risk($command->name)`), or by input value.
