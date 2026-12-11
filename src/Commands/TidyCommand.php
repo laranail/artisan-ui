@@ -8,6 +8,7 @@ use Throwable;
 use SplFileInfo;
 use FilesystemIterator;
 use Psr\Log\LoggerInterface;
+use Illuminate\Log\LogManager;
 use RecursiveIteratorIterator;
 use RecursiveDirectoryIterator;
 use Illuminate\Console\ConfirmableTrait;
@@ -236,6 +237,11 @@ final class TidyCommand extends Command
         }
 
         $signals = $this->services->signals();
+
+        // Close the log handles before deleting the files behind them (AUI-13, below).
+        if (! $this->isDryRun() && in_array('logs', self::ROOTS[$action], true)) {
+            $this->releaseLogHandles();
+        }
 
         foreach (self::ROOTS[$action] as $relative) {
             // Stop sweeping further roots if a termination signal arrived.
@@ -602,6 +608,45 @@ final class TidyCommand extends Command
      * of who ran what. The files are kept: a `single` channel's path, a `daily` channel's
      * `name-YYYY-MM-DD.ext` rotations, and either behind a `stack`.
      */
+    /**
+     * Close the framework's open log handles before the sweep deletes the files behind them.
+     *
+     * AUI-13. Two defects with one cause: `LogManager` memoises a channel the first time it is
+     * resolved, so the handler — and its open file handle — outlives any later change to
+     * `logging.channels.*`.
+     *
+     * The first defect is cross-platform and is the one that can lose a record.
+     * {@see resolveAuditLogTargets()} decides what to protect by reading the *configuration*,
+     * while the logger writes to the channel it resolved *earlier*. Where those disagree — a
+     * long-running worker or an Octane container whose config was changed at runtime — the
+     * command protects a path nothing writes to and sweeps the file the audit trail is actually
+     * going to.
+     *
+     * The second is Windows-only and is why this was found. POSIX lets a file be unlinked while a
+     * handle is open: the handle keeps writing to the unlinked inode and nothing fails. Windows
+     * instead leaves the *name* in a delete-pending state, and every subsequent open of that name
+     * fails with `Permission denied` — so after `tidy logs`, writing a log line throws
+     * `UnexpectedValueException` ("could not be opened in append mode") for the remaining life of
+     * the process, not just in a test.
+     *
+     * Forgetting the resolved channels closes the handles, so the sweep deletes a file nothing
+     * holds, and the next write re-resolves from the configuration this command just read.
+     */
+    private function releaseLogHandles(): void
+    {
+        $log = $this->getLaravel()->make('log');
+
+        // A test (or a host application) may bind something else entirely to `log`; only the
+        // framework's manager knows which channels it has resolved.
+        if (! $log instanceof LogManager) {
+            return;
+        }
+
+        foreach (array_keys($log->getChannels()) as $name) {
+            $log->forgetChannel((string) $name);
+        }
+    }
+
     private function isAuditLogFile(string $real): bool
     {
         $this->auditLogTargets ??= $this->resolveAuditLogTargets();
