@@ -256,6 +256,25 @@ it('releases resolved log channels before sweeping, so the next write follows th
         ->and($stale)->not->toBeFile('the swept file was reopened by a handle that should have been released');
 });
 
+// AUI-13, second half: `tidy logs` swept `laravel.log`, which is where Laravel writes when
+// resolving a channel throws -- `createEmergencyLogger()`, the record of last resort. Deleting it
+// destroys the reason logging failed, and on Windows it leaves that name delete-pending so every
+// later write to it fails with "Permission denied" for the rest of the process. It is protected
+// like the audit trail, including when no `emergency` channel is configured at all.
+it('keeps the emergency log, which is where logging goes when logging is broken', function (): void {
+    config()->set('laranail.artisan-ui.audit.driver', 'none');
+    config()->set('logging.default', 'null');
+    config()->set('logging.channels.emergency');
+
+    $emergency = tidyStorageFile('logs/laravel.log', 'why logging failed');
+    $other = tidyStorageFile('logs/other.log', 'noise');
+
+    $this->artisan('laranail::artisan-ui.tidy', ['action' => 'logs', '--force' => true])->assertExitCode(0);
+
+    expect($emergency)->toBeFile('the emergency log was swept with everything else')
+        ->and($other)->not->toBeFile('the sweep stopped working');
+});
+
 it('sweeps every log when nothing is audited', function (): void {
     config()->set('laranail.artisan-ui.audit.driver', 'none');
     config()->set('logging.default', 'null');

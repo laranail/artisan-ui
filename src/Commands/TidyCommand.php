@@ -7,10 +7,13 @@ namespace Simtabi\Laranail\ArtisanUI\Commands;
 use Throwable;
 use SplFileInfo;
 use FilesystemIterator;
+use Illuminate\Log\Logger;
 use Psr\Log\LoggerInterface;
 use Illuminate\Log\LogManager;
+use Monolog\Logger as Monolog;
 use RecursiveIteratorIterator;
 use RecursiveDirectoryIterator;
+use Monolog\Handler\StreamHandler;
 use Illuminate\Console\ConfirmableTrait;
 use Simtabi\Laranail\ArtisanUI\Enums\AuditDriver;
 use Illuminate\Contracts\Cache\Repository as Cache;
@@ -642,7 +645,21 @@ final class TidyCommand extends Command
             return;
         }
 
-        foreach (array_keys($log->getChannels()) as $name) {
+        foreach ($log->getChannels() as $name => $channel) {
+            // Forgetting drops the manager's reference, which closes the stream only when the
+            // last reference goes. Anything else still holding that Logger -- a resolved facade,
+            // a recorder, a processor -- keeps the file open, so the handler is closed outright
+            // rather than left to refcounting.
+            $monolog = $channel instanceof Logger ? $channel->getLogger() : null;
+
+            if ($monolog instanceof Monolog) {
+                foreach ($monolog->getHandlers() as $handler) {
+                    if ($handler instanceof StreamHandler) {
+                        $handler->close();
+                    }
+                }
+            }
+
             $log->forgetChannel((string) $name);
         }
     }
@@ -731,6 +748,27 @@ final class TidyCommand extends Command
                     'ext'  => pathinfo($path, PATHINFO_EXTENSION),
                 ];
             }
+        }
+
+        // The emergency log is the record of last resort: Laravel writes there when resolving a
+        // channel throws, which is exactly the moment something has gone wrong enough to want a
+        // record of it. Sweeping it deletes the reason logging failed, and on Windows it also
+        // leaves that file name delete-pending, so every later write to it fails for the rest of
+        // the process. It is not necessarily a configured channel -- `createEmergencyLogger()`
+        // falls back to storage/logs/laravel.log -- so the fallback is named here as well.
+        $emergency = $config->get('logging.channels.emergency.path');
+        $emergency = is_string($emergency) && $emergency !== ''
+            ? $emergency
+            : storage_path('logs/laravel.log');
+
+        $dir = realpath(dirname($emergency));
+
+        if ($dir !== false) {
+            $targets[] = [
+                'dir'  => $dir,
+                'name' => pathinfo($emergency, PATHINFO_FILENAME),
+                'ext'  => pathinfo($emergency, PATHINFO_EXTENSION),
+            ];
         }
 
         return $targets;
