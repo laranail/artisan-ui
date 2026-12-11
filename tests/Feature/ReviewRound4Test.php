@@ -8,6 +8,7 @@ use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Auth\GuardHelpers;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -223,6 +224,55 @@ it('follows a stack channel to the file behind it', function (): void {
     $this->artisan('laranail::artisan-ui.tidy', ['action' => 'logs', '--force' => true])->assertExitCode(0);
 
     expect($audit)->toBeFile();
+});
+
+// AUI-13: the sweep deletes the files behind the logger's own open handles. On POSIX that is
+// invisible -- the handle keeps writing to the unlinked inode -- so the defect it hides is the
+// one that matters everywhere: `LogManager` memoises a channel when it is first resolved, so the
+// handler outlives any later change to `logging.channels.*`, and `resolveAuditLogTargets()`
+// then protects the path the configuration names while the logger writes somewhere else. On
+// Windows the same unlink leaves the name delete-pending, and every later open of it fails with
+// "could not be opened in append mode: Permission denied" for the rest of the process.
+it('releases resolved log channels before sweeping, so the next write follows the configuration', function (): void {
+    config()->set('laranail.artisan-ui.audit.driver', 'none');
+    config()->set('logging.default', 'file');
+    config()->set('logging.channels.file', ['driver' => 'single', 'path' => storage_path('logs/stale.log')]);
+
+    // Resolve the channel the way a request or an earlier command does, so the manager memoises
+    // the handler and holds an open handle to this file.
+    Log::channel('file')->info('opened');
+    $stale = tidyTrack(storage_path('logs/stale.log'));
+    expect($stale)->toBeFile();
+
+    // The configuration now names a different file. Nothing re-reads it on its own.
+    $current = tidyTrack(storage_path('logs/current.log'));
+    config()->set('logging.channels.file', ['driver' => 'single', 'path' => storage_path('logs/current.log')]);
+
+    $this->artisan('laranail::artisan-ui.tidy', ['action' => 'logs', '--force' => true])->assertExitCode(0);
+
+    Log::channel('file')->info('after the sweep');
+
+    expect($current)->toBeFile('the write after the sweep did not follow the configuration')
+        ->and($stale)->not->toBeFile('the swept file was reopened by a handle that should have been released');
+});
+
+// AUI-13, second half: `tidy logs` swept `laravel.log`, which is where Laravel writes when
+// resolving a channel throws -- `createEmergencyLogger()`, the record of last resort. Deleting it
+// destroys the reason logging failed, and on Windows it leaves that name delete-pending so every
+// later write to it fails with "Permission denied" for the rest of the process. It is protected
+// like the audit trail, including when no `emergency` channel is configured at all.
+it('keeps the emergency log, which is where logging goes when logging is broken', function (): void {
+    config()->set('laranail.artisan-ui.audit.driver', 'none');
+    config()->set('logging.default', 'null');
+    config()->set('logging.channels.emergency');
+
+    $emergency = tidyStorageFile('logs/laravel.log', 'why logging failed');
+    $other = tidyStorageFile('logs/other.log', 'noise');
+
+    $this->artisan('laranail::artisan-ui.tidy', ['action' => 'logs', '--force' => true])->assertExitCode(0);
+
+    expect($emergency)->toBeFile('the emergency log was swept with everything else')
+        ->and($other)->not->toBeFile('the sweep stopped working');
 });
 
 it('sweeps every log when nothing is audited', function (): void {

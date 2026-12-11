@@ -7,9 +7,13 @@ namespace Simtabi\Laranail\ArtisanUI\Commands;
 use Throwable;
 use SplFileInfo;
 use FilesystemIterator;
+use Illuminate\Log\Logger;
 use Psr\Log\LoggerInterface;
+use Illuminate\Log\LogManager;
+use Monolog\Logger as Monolog;
 use RecursiveIteratorIterator;
 use RecursiveDirectoryIterator;
+use Monolog\Handler\StreamHandler;
 use Illuminate\Console\ConfirmableTrait;
 use Simtabi\Laranail\ArtisanUI\Enums\AuditDriver;
 use Illuminate\Contracts\Cache\Repository as Cache;
@@ -236,6 +240,11 @@ final class TidyCommand extends Command
         }
 
         $signals = $this->services->signals();
+
+        // Close the log handles before deleting the files behind them (AUI-13, below).
+        if (! $this->isDryRun() && in_array('logs', self::ROOTS[$action], true)) {
+            $this->releaseLogHandles();
+        }
 
         foreach (self::ROOTS[$action] as $relative) {
             // Stop sweeping further roots if a termination signal arrived.
@@ -602,6 +611,59 @@ final class TidyCommand extends Command
      * of who ran what. The files are kept: a `single` channel's path, a `daily` channel's
      * `name-YYYY-MM-DD.ext` rotations, and either behind a `stack`.
      */
+    /**
+     * Close the framework's open log handles before the sweep deletes the files behind them.
+     *
+     * AUI-13. Two defects with one cause: `LogManager` memoises a channel the first time it is
+     * resolved, so the handler — and its open file handle — outlives any later change to
+     * `logging.channels.*`.
+     *
+     * The first defect is cross-platform and is the one that can lose a record.
+     * {@see resolveAuditLogTargets()} decides what to protect by reading the *configuration*,
+     * while the logger writes to the channel it resolved *earlier*. Where those disagree — a
+     * long-running worker or an Octane container whose config was changed at runtime — the
+     * command protects a path nothing writes to and sweeps the file the audit trail is actually
+     * going to.
+     *
+     * The second is Windows-only and is why this was found. POSIX lets a file be unlinked while a
+     * handle is open: the handle keeps writing to the unlinked inode and nothing fails. Windows
+     * instead leaves the *name* in a delete-pending state, and every subsequent open of that name
+     * fails with `Permission denied` — so after `tidy logs`, writing a log line throws
+     * `UnexpectedValueException` ("could not be opened in append mode") for the remaining life of
+     * the process, not just in a test.
+     *
+     * Forgetting the resolved channels closes the handles, so the sweep deletes a file nothing
+     * holds, and the next write re-resolves from the configuration this command just read.
+     */
+    private function releaseLogHandles(): void
+    {
+        $log = $this->getLaravel()->make('log');
+
+        // A test (or a host application) may bind something else entirely to `log`; only the
+        // framework's manager knows which channels it has resolved.
+        if (! $log instanceof LogManager) {
+            return;
+        }
+
+        foreach ($log->getChannels() as $name => $channel) {
+            // Forgetting drops the manager's reference, which closes the stream only when the
+            // last reference goes. Anything else still holding that Logger -- a resolved facade,
+            // a recorder, a processor -- keeps the file open, so the handler is closed outright
+            // rather than left to refcounting.
+            $monolog = $channel instanceof Logger ? $channel->getLogger() : null;
+
+            if ($monolog instanceof Monolog) {
+                foreach ($monolog->getHandlers() as $handler) {
+                    if ($handler instanceof StreamHandler) {
+                        $handler->close();
+                    }
+                }
+            }
+
+            $log->forgetChannel((string) $name);
+        }
+    }
+
     private function isAuditLogFile(string $real): bool
     {
         $this->auditLogTargets ??= $this->resolveAuditLogTargets();
@@ -686,6 +748,27 @@ final class TidyCommand extends Command
                     'ext'  => pathinfo($path, PATHINFO_EXTENSION),
                 ];
             }
+        }
+
+        // The emergency log is the record of last resort: Laravel writes there when resolving a
+        // channel throws, which is exactly the moment something has gone wrong enough to want a
+        // record of it. Sweeping it deletes the reason logging failed, and on Windows it also
+        // leaves that file name delete-pending, so every later write to it fails for the rest of
+        // the process. It is not necessarily a configured channel -- `createEmergencyLogger()`
+        // falls back to storage/logs/laravel.log -- so the fallback is named here as well.
+        $emergency = $config->get('logging.channels.emergency.path');
+        $emergency = is_string($emergency) && $emergency !== ''
+            ? $emergency
+            : storage_path('logs/laravel.log');
+
+        $dir = realpath(dirname($emergency));
+
+        if ($dir !== false) {
+            $targets[] = [
+                'dir'  => $dir,
+                'name' => pathinfo($emergency, PATHINFO_FILENAME),
+                'ext'  => pathinfo($emergency, PATHINFO_EXTENSION),
+            ];
         }
 
         return $targets;
