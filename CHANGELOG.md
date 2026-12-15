@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### Changed -- `laravel/framework` floor raised to 13.46
 
 - `laravel/framework` now requires `^13.46`. Releases from 13.0.0 to 13.45.x are named by security
@@ -268,4 +270,5 @@ First release. It adopts [`lorisleiva/artisan-ui`](https://github.com/lorisleiva
 - `ArtisanUI::fake()` for applications' own tests.
 - A framework-free ES module client with a composition root, cancelable `laranail-artisan-ui:*` events and hooks, and a strict CSP. The client (9 KB) and the compiled Tailwind stylesheet (31 KB) are committed and served from a content-hashed route; upstream shipped an unpurged 4 MB stylesheet and loaded Alpine and axios from a CDN without version pins.
 
-[Unreleased]: https://github.com/laranail/artisan-ui/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/laranail/artisan-ui/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/laranail/artisan-ui/compare/v0.1.0...v0.2.0
