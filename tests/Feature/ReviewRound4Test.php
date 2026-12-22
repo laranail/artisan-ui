@@ -411,6 +411,8 @@ it('logs the start of a run once when the database recorder falls back at both e
     app(CommandExecutor::class)->execute(app(CommandRegistry::class)->find('lau-fixture:echo'), new ValidatedInput(['text' => 'x']));
 
     $log = (string) file_get_contents(storage_path('logs/lau-fallback.log'));
+    // The audit-file channel still holds the file open; on Windows unlinking it first leaves the name delete-pending.
+    tidyReleaseLogHandles();
     @unlink(storage_path('logs/lau-fallback.log'));
 
     expect(substr_count($log, 'run started'))->toBe(1)
