@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use Illuminate\Log\Logger;
+use Illuminate\Log\LogManager;
+use Monolog\Logger as Monolog;
 use Illuminate\Support\Facades\Gate;
 use Simtabi\Laranail\ArtisanUI\Enums\Ability;
 use Simtabi\Laranail\ArtisanUI\Tests\TestCase;
@@ -55,10 +58,54 @@ function tidyStorageFile(string $relative, string $contents = 'x'): string
 }
 
 /**
+ * Close every log handle the framework has opened, then forget the channels that held them.
+ *
+ * A tidy test's own cleanup unlinks files such as storage/logs/app.log, and the command under
+ * test may have written to them through a channel the log manager still holds open. POSIX does
+ * not mind; Windows leaves the name delete-pending until that handle is closed, and every later
+ * open of it -- the next test's `file_put_contents()`, or a logger writing there -- fails with
+ * "Permission denied". So the handles go first, as `tidy logs` does before it sweeps, and the
+ * default channel is pointed at `null` so nothing re-opens them.
+ */
+function tidyReleaseLogHandles(): void
+{
+    if (! app()->bound('log')) {
+        return;
+    }
+
+    $log = app('log');
+
+    if (! $log instanceof LogManager) {
+        return;
+    }
+
+    foreach ($log->getChannels() as $name => $channel) {
+        $monolog = $channel instanceof Logger ? $channel->getLogger() : null;
+
+        if ($monolog instanceof Monolog) {
+            foreach ($monolog->getHandlers() as $handler) {
+                $handler->close();
+            }
+        }
+
+        $log->forgetChannel((string) $name);
+    }
+
+    // The test framework still logs after `afterEach` -- the testbench migrations, the console
+    // lifecycle logger -- through the default channel, which a test may have pointed at a file. That
+    // write would re-create the file this cleanup is about to unlink, and open a handle on it that
+    // the next test's own sweep then unlinks, which is the delete-pending shape this function exists
+    // to avoid. Those late writes go nowhere instead.
+    config()->set('logging.default', 'null');
+}
+
+/**
  * Remove every file a tidy test created that the command did not.
  */
 function tidyCleanUp(): void
 {
+    tidyReleaseLogHandles();
+
     foreach (tidyCreated() as $path) {
         if (is_file($path) || is_link($path)) {
             @unlink($path);
